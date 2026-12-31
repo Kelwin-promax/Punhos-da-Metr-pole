@@ -27,7 +27,7 @@ godot --path jogo
 | Quebrar o caminho na parede | correndo na parede, botão esquerdo (paredes com força 7; o teto do esgoto, sempre) | |
 | Soltar-se de um agarrão | botão direito (na investida de quem tem força 7+, segurar por 10 s) | Y |
 | Defender | E | LB |
-| Pular / esquiva | Espaço / Shift | A / B |
+| Pular (segurar para o pulo inteiro; a altura cresce com a velocidade) / esquiva | Espaço / Shift | A / B |
 | Desafiar um rival (emote) | F (ou 3 socos) | direcional baixo |
 | Entrar na loja | G | direcional cima |
 | Travar mira / pausa | Tab / Esc | R3 / Start |

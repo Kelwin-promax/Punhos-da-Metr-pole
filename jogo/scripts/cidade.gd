@@ -16,6 +16,8 @@ const PEDACOS := GRADE.x * GRADE.y * GRADE.z
 const ANDAR_ALTO := 8        # daqui para cima a colisão é uma caixa só, até alguém bater lá
 const FORCA_PAREDE := 7
 const FORCA_VITRINE := 4
+const FORCA_PLENA := 27
+const RAIO_MAXIMO := 45.0      # só protege o computador: chega lá perto da força 6000
 const MEIA_X := PASSO * COLUNAS * 0.5
 const MEIA_Z := PASSO * LINHAS * 0.5
 const LOJA := Vector3(0, 0, -30)
@@ -374,9 +376,16 @@ func total_celulas() -> int:
 	return n
 
 
+## Regra única dos estragos: até FORCA_PLENA o raio cresce por ponto de força; daí em diante
+## o volume destruído é proporcional à força (o dobro da força quebra o dobro).
+static func alcance(forca: int, base: float, por_ponto: float) -> float:
+	var r := base + mini(forca, FORCA_PLENA) * por_ponto
+	return minf(r * pow(maxf(float(forca) / FORCA_PLENA, 1.0), 1.0 / 3.0), RAIO_MAXIMO)
+
+
 ## Raio do estrago: cresce com a força que sobra além da necessária para quebrar aquela parede.
 static func raio_do_buraco(forca: int, precisa: int, dano: float) -> float:
-	return clampf((1.2 + (forca - precisa) * 0.28) * (1.3 if dano >= 40.0 else 1.0), 1.2, 8.5)
+	return maxf(alcance(forca, 1.2 - precisa * 0.28, 0.28) * (1.3 if dano >= 40.0 else 1.0), 1.2)
 
 
 ## Golpe em área contra os prédios. Abre um buraco em volta do ponto atingido; devolve true se encostou em parede.
@@ -421,6 +430,8 @@ func atingir(pos: Vector3, raio: float, dano: float, forca: int, dir: Vector3, p
 		if predio.raiz:
 			contato = predio.raiz.global_transform * contato
 		Fx.detritos(contato, bloco.cor, mini(6 + tirados, 26), 0.11, -dir * 3.0 + Vector3.UP, minf(buraco * 0.6, 2.5))
+		if buraco > 6.0:
+			Fx.poeira(contato, minf(buraco * 1.2, 30.0))
 		Fx.tocar("quebra", contato, 0.7)
 		Fx.tremer(minf(0.1 + tirados * 0.01, 0.5))
 		destruiu.emit(1, por)
@@ -443,7 +454,11 @@ func _conferir_base(p: Dictionary, andares: Array, dir: Vector3, por: Node) -> v
 		var falta := _sem_apoio(p, a)
 		if falta != Vector3.INF:
 			if Desabamento.ativos < Desabamento.MAXIMO:
-				_desabar(p, a, falta if falta.length() > 0.5 else dir, por)
+				# golpe forte leva vários andares: o topo cai a altura toda, sem flutuar sobre o vazio
+				var ate: int = a
+				while ate + 1 in andares and ate + 1 < p.andares - 1 and _sem_apoio(p, ate + 1) != Vector3.INF:
+					ate += 1
+				_desabar(p, a, falta if falta.length() > 0.5 else dir, por, ate)
 			return
 
 
@@ -488,8 +503,9 @@ func _sem_apoio(p: Dictionary, a: int) -> Vector3:
 	return Vector3.INF
 
 
-## Separa os andares de cima do prédio e entrega ao Desabamento. O andar que cedeu é esmagado.
-func _desabar(p: Dictionary, a: int, dir: Vector3, por: Node) -> void:
+## Separa os andares de cima do prédio e entrega ao Desabamento. Os andares que cederam (de a até ate) somem.
+func _desabar(p: Dictionary, a: int, dir: Vector3, por: Node, ate := -1) -> void:
+	ate = maxi(ate, a)
 	# cai alinhado às ruas, para o lado em que falta apoio
 	var eixo := Vector3(signf(dir.x), 0, 0) if absf(dir.x) > absf(dir.z) else Vector3(0, 0, signf(dir.z))
 	if eixo == Vector3.ZERO:
@@ -500,7 +516,7 @@ func _desabar(p: Dictionary, a: int, dir: Vector3, por: Node) -> void:
 		else:
 			p.alto.queue_free()
 			p.alto = null
-	var base: Vector3 = p.pos + Vector3.UP * ANDAR * (a + 1)
+	var base: Vector3 = p.pos + Vector3.UP * ANDAR * (ate + 1)
 	var nada := Transform3D(Basis.from_scale(Vector3.ZERO), Vector3.ZERO)
 	var tam := Vector3(BLOCO, ANDAR, BLOCO)
 	var cubos: Array = []
@@ -517,7 +533,7 @@ func _desabar(p: Dictionary, a: int, dir: Vector3, por: Node) -> void:
 		if b.no and is_instance_valid(b.no):
 			b.no.queue_free()
 		p.blocos.erase(chave)
-		if chave.x == a:
+		if chave.x <= ate:
 			_soltar_enfeites(p, b)
 			continue
 		var presos: Array = []
@@ -537,7 +553,7 @@ func _desabar(p: Dictionary, a: int, dir: Vector3, por: Node) -> void:
 			for cel in b.cels:
 				b.cels[cel] = cubos.size()
 				cubos.append(_cubo_cel(b, chave, cel))
-		blocos[Vector2i(chave.x - a - 1, chave.y)] = b
+		blocos[Vector2i(chave.x - ate - 1, chave.y)] = b
 	var teto: Array = []
 	for i in p.teto:
 		var t: Transform3D = p.multi.get_instance_transform(i)
@@ -547,7 +563,7 @@ func _desabar(p: Dictionary, a: int, dir: Vector3, por: Node) -> void:
 		cubos.append([t, p.multi.get_instance_color(i), p.multi.get_instance_custom_data(i).r])
 	p.teto = []
 	var q := Desabamento.new()
-	var novo := {"pos": Vector3.ZERO, "andares": p.andares - a - 1, "blocos": blocos, "teto": teto, "raiz": q, "corte": 0, "origem": p.pos}
+	var novo := {"pos": Vector3.ZERO, "andares": p.andares - ate - 1, "blocos": blocos, "teto": teto, "raiz": q, "corte": 0, "origem": p.pos}
 	p.andares = a
 	q.cidade = self
 	q.predio = novo

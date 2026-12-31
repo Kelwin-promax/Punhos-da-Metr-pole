@@ -112,6 +112,11 @@ var _pico := 0.0             # ponto mais alto do body slam
 var _de_cima := false        # body slam saltando de uma parede
 var _aviso_parede := 0.0
 var _golpe_parede := 0.0     # tempo do soco dado enquanto corre na parede
+const GRAVIDADE := 22.0
+const ALTURA_POR_VEL := 0.35 # metros de pulo por ponto de velocidade
+const PULO_CURTO := 19.0     # subida que resta quando se solta o espaço no meio de um pulo enorme
+
+var _pulando := false
 var _vao := 0.0              # segue correndo por cima do buraco que acabou de abrir
 var _pe_na_parede := Vector3.ZERO
 var _rapidez_investida := 0.0
@@ -195,9 +200,10 @@ func centro() -> Vector3:
 	return global_position + Vector3.UP * (1.0 * escala)
 
 
-## Força faz pular mais alto.
+## Força faz pular mais alto, e cada ponto de velocidade soma a mesma altura, sem limite.
 func impulso_pulo() -> float:
-	return minf(8.0 + forca * 0.45, 19.0)
+	var pela_forca := minf(8.0 + forca * 0.45, PULO_CURTO)
+	return sqrt(pela_forca * pela_forca + 2.0 * GRAVIDADE * ALTURA_POR_VEL * agil)
 
 
 func ritmo() -> float:
@@ -348,7 +354,7 @@ func _physics_process(delta: float) -> void:
 		if is_on_floor():
 			usou_combo_aereo = false
 		else:
-			velocity.y -= 22.0 * delta
+			velocity.y -= GRAVIDADE * delta
 		match estado:
 			"livre": _livre(delta)
 			"ataque": _ataque(delta)
@@ -421,6 +427,12 @@ func _livre(delta: float) -> void:
 	elif andando:
 		_virar(q_mover, delta)
 
+	# segurar o espaço dá o pulo inteiro; soltar no caminho encurta
+	if _pulando and (not no_ar or velocity.y <= PULO_CURTO):
+		_pulando = false
+	elif _pulando and not q_pulo_segura:
+		velocity.y = move_toward(velocity.y, PULO_CURTO, 220.0 * delta)
+
 	if no_ar:
 		_tocar("pular" if velocity.y > 1.0 else "cair")
 	elif andando:
@@ -445,6 +457,7 @@ func _livre(delta: float) -> void:
 		_pulo_pendente -= delta
 		if _pulo_pendente <= 0.0 and is_on_floor():
 			velocity.y = impulso_pulo()
+			_pulando = true
 			Fx.tocar("ar", global_position)
 			if not pacifico:
 				Fx.velocidade(0.5, 0.18)
@@ -492,7 +505,7 @@ func _mergulhar() -> void:
 func _mergulhando() -> void:
 	velocity.y = minf(velocity.y, -34.0)
 	if tempo > 0.05 and is_on_floor():
-		_pancada_no_chao(16.0 * (1.0 + forca * 0.13), clampf(1.5 + forca * 0.12, 1.5, 5.5), null)
+		_pancada_no_chao(16.0 * (1.0 + forca * 0.13), Cidade.alcance(forca, 1.5, 0.12), null)
 		_tocar("levantar", 2.4, true)
 		_mudar("atordoado")
 	elif tempo > 6.0:
@@ -502,7 +515,7 @@ func _mergulhando() -> void:
 ## Onda de choque no chão em volta; buraco > 0 rompe a rua e dá acesso ao esgoto.
 func _pancada_no_chao(dano: float, buraco: float, menos: Lutador, fator := 1.0) -> void:
 	var onde := global_position
-	var raio := minf(2.4 + forca * 0.22, 9.0) * (1.0 + (fator - 1.0) * 0.3)
+	var raio := Cidade.alcance(forca, 2.4, 0.22) * (1.0 + (fator - 1.0) * 0.3)
 	Fx.impacto_parado(60)
 	Fx.tremer(minf(0.5 + forca * 0.03, 1.0))
 	Fx.tocar("forte", onde)
@@ -582,7 +595,7 @@ func _cravando(delta: float) -> void:
 			Fx.impacto_frame(vitima.centro(), true)
 		Fx.texto(centro() + Vector3.UP * 1.4, "BODY SLAM!" if fator < 1.2 else "QUEDA LIVRE! x%.1f" % fator, Color(1.0, 0.5, 0.1), minf(1.0 + fator * 0.2, 1.8))
 		# quem quebra parede também rompe a rua com o corpo do outro
-		var buraco := clampf(1.3 + (forca - Cidade.FORCA_PAREDE) * 0.12, 1.3, 5.0) if forca >= Cidade.FORCA_PAREDE else 0.0
+		var buraco := Cidade.alcance(forca, 1.3 - Cidade.FORCA_PAREDE * 0.12, 0.12) if forca >= Cidade.FORCA_PAREDE else 0.0
 		if fator >= 1.5: # do alto, até quem é fraco rompe a rua
 			buraco = maxf(buraco, 1.8) * (1.0 + (fator - 1.0) * 0.35)
 		_pancada_no_chao(dano * 0.4, buraco, vitima, fator)
@@ -709,7 +722,7 @@ func _socar_na_parede(dir: Vector3) -> void:
 	# teto: alcança mais longe quem corre mais rápido, para abrir antes de bater a cabeça
 	var falta := -Subsolo.LAJE - (global_position.y + 1.85 * escala)
 	if Subsolo.atual and dir.y > 0.5 and falta > -0.5 and falta < 3.0 + velocidade_corrida() * 0.3:
-		if Subsolo.atual.romper_teto(global_position + _parede_n * 0.6, clampf(1.9 + forca * 0.12, 1.9, 6.0)):
+		if Subsolo.atual.romper_teto(global_position + _parede_n * 0.6, Cidade.alcance(forca, 1.9, 0.12)):
 			bateu = true
 	for o in get_tree().get_nodes_in_group("objetos"):
 		if o.carregado_por == null and not o.voando and o.centro().distance_to(ponto) < o.raio() + 1.5:
@@ -807,7 +820,7 @@ func _acertar(g: Dictionary) -> void:
 		empurrao = frente() * 0.8 + Vector3.UP * impulso_pulo() * 0.95
 		derruba = true
 		# no esgoto, o uppercut rompe o teto e quem apanhou sai voando pela rua
-		if Subsolo.atual and global_position.y < -6.0 and Subsolo.atual.romper_teto(global_position + frente(), clampf(1.9 + forca * 0.12, 1.9, 6.0)):
+		if Subsolo.atual and global_position.y < -6.0 and Subsolo.atual.romper_teto(global_position + frente(), Cidade.alcance(forca, 1.9, 0.12)):
 			empurrao = frente() * 0.4 + Vector3.UP * maxf(empurrao.y, 29.0)
 			treinou.emit(1.0, 0.5)
 	elif g.get("crava", false):
@@ -858,7 +871,7 @@ func _acertar(g: Dictionary) -> void:
 		treinou.emit(vezes, vezes)
 	# o último golpe de um combo abre onda de choque em quem é forte
 	if final and forca >= 4 and is_on_floor():
-		var raio := minf(1.5 + forca * 0.28, 10.0)
+		var raio := Cidade.alcance(forca, 1.5, 0.28)
 		Fx.onda(global_position + frente() * 1.2, raio, Color(1, 1, 1, 0.8))
 		Fx.tremer(0.25 + forca * 0.03)
 		if forca >= 9:
@@ -1371,7 +1384,7 @@ func _abrir_espaco() -> void:
 
 func _atropelar() -> void:
 	var dano := 14.0 * (1.0 + forca * 0.13)
-	var largura := 0.7 + minf(maxi(forca - Cidade.FORCA_PAREDE, 0) * 0.12, 2.5) # quem é forte varre uma faixa maior
+	var largura := maxf(0.7, Cidade.alcance(forca, 0.7 - Cidade.FORCA_PAREDE * 0.12, 0.12)) # quem é forte varre uma faixa maior
 	var ponta: Vector3 = preso.global_position + frente() * 0.6
 	var bateu := false
 	for o in get_tree().get_nodes_in_group("objetos"):
@@ -1393,7 +1406,7 @@ func _atropelar() -> void:
 	if _arrasto_pausa <= 0.0:
 		for c in get_tree().get_nodes_in_group("cidade"):
 			if sem_freio:
-				var tunel := minf(2.1 + (forca - Cidade.FORCA_PAREDE) * 0.12, 5.0)
+				var tunel := Cidade.alcance(forca, 2.1 - Cidade.FORCA_PAREDE * 0.12, 0.12)
 				if c.atingir(ponta + frente() * 0.8 + Vector3.UP * 1.0, tunel, dano * 4.0, forca, frente(), self, tunel):
 					bateu = true
 					_arrasto_pausa = 0.1

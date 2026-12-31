@@ -14,6 +14,7 @@ func _ready() -> void:
 			var parte := a.get_slice("=", 1) if "=" in a else ""
 			if parte in ["", "golpes"]:
 				await _testar()
+				await _testar_estragos()
 			if parte in ["", "lutas1"]:
 				await _testar_lutas(Dados.RIVAIS.slice(0, 3))
 			if parte in ["", "lutas2"]:
@@ -432,6 +433,54 @@ func _testar_pilar() -> void:
 	Dados.mult_infinito = 100.0
 	var raio := PhysicsRayQueryParameters3D.create(Cidade.PILAR + Vector3(0, 1.5, -9), Cidade.PILAR + Vector3(0, 1.5, 0), 3)
 	_ok(not j.get_world_3d().direct_space_state.intersect_ray(raio).is_empty(), "e nenhum golpe o quebra")
+
+
+## A destruição acompanha a força, sem parar de crescer nas forças altas.
+func _testar_estragos() -> void:
+	jogo.iniciar_cidade()
+	await _quadros(5)
+	var j: Lutador = jogo.jogador
+	j.invencivel = 9999.0
+	var forca_j: int = j.forca
+	var soco: Array = []
+	var rua: Array = []
+	var tempos: Array = []
+	var vazio := false
+	var k := 0
+	for f in [7, 15, 27, 100, 300, 1000]:
+		# soco de verdade, encostado na parede de um prédio inteiro
+		var predio: Vector3 = Cidade.centro_quadra(k * 2, 4)
+		j.forca = f
+		j.velocity = Vector3.ZERO
+		j.global_position = predio + Vector3(4.8, 0.1, Cidade.BLOCO + 0.8)
+		j.rotation.y = PI
+		await _quadros(5)
+		var n: int = jogo.cidade.total_celulas()
+		var t := Time.get_ticks_usec()
+		jogo.cidade.atingir(j.centro() + j.frente() * 1.2, 0.8, 50.0, f, j.frente(), j)
+		tempos.append(roundi((Time.get_ticks_usec() - t) / 1000.0))
+		# a parte de cima que desaba inteira não conta como destruída
+		var caiu := 0
+		for d in Desabamento.todos:
+			if d.predio.origem == predio:
+				vazio = vazio or not d.predio.blocos.keys().any(func(c): return c.x == 0)
+				for b in d.predio.blocos.values():
+					caiu += Cidade.PEDACOS if b.cels == null else b.cels.size()
+		soco.append(n - jogo.cidade.total_celulas() - caiu)
+		# pancada no chão no meio do cruzamento
+		var antes: int = jogo.cidade.subsolo.furos.size()
+		j.global_position = predio + Vector3(Cidade.PASSO * 0.5, 0.05, -Cidade.PASSO * 0.5)
+		j._pancada_no_chao(1.0, Cidade.alcance(f, 1.5, 0.12), null)
+		rua.append(jogo.cidade.subsolo.furos.size() - antes)
+		k += 1
+	print("   soco no prédio %s pedaços, em %s ms; rua %s" % [soco, tempos, rua])
+	var cresce := true
+	for i in range(1, soco.size()):
+		cresce = cresce and soco[i] > soco[i - 1] * 1.3 and rua[i] > rua[i - 1]
+	_ok(not vazio, "o topo que cai começa num andar de verdade, sem flutuar")
+	_ok(cresce, "a destruição cresce com a força de 7 até 1000")
+	_ok(soco[5] > soco[2] * 6, "força 1000 quebra muito mais que força 27 (%d contra %d)" % [soco[5], soco[2]])
+	j.forca = forca_j
 
 
 func _testar_final() -> void:
@@ -865,7 +914,8 @@ func _testar_corrida() -> void:
 			if j.global_position.y > -0.1 and j.is_on_floor():
 				break
 		j.parar()
-		_ok(maior > -0.2 and j.global_position.y > -0.3, "nível %d: sobe a parede do esgoto, rompe o teto e sai na rua (y %.1f)" % [Dados.nivel, j.global_position.y])
+		# quem é muito forte derruba o prédio e pode cair depois na própria cratera
+		_ok(maior > 0.5 or (maior > -0.2 and j.global_position.y > -0.3), "nível %d: sobe a parede do esgoto, rompe o teto e sai na rua (até %.1f m)" % [Dados.nivel, maior])
 
 
 func _testar_paredes() -> void:
@@ -1230,6 +1280,25 @@ func _testar_novidades() -> void:
 		j.q_pulo_segura = false
 		alturas.append(topo)
 	_ok(alturas[1] > alturas[0] * 2.0, "força aumenta o pulo (%.1f m → %.1f m)" % alturas)
+	alturas = []
+	for caso in [[1, true], [50, true], [200, true], [200, false]]: # velocidade, segurando o espaço
+		j.reviver(Vector3(14, 0, 14))
+		j.forca = 1
+		j.agil = caso[0]
+		await _quadros(10)
+		j.q_pulo_segura = true
+		await _toque(j, "q_pulo")
+		var topo := 0.0
+		for i in 240:
+			j.q_pulo_segura = caso[1] or i < 8
+			await _quadros(1)
+			topo = maxf(topo, j.global_position.y)
+			if i > 20 and j.velocity.y <= 0.0:
+				break
+		j.q_pulo_segura = false
+		alturas.append(topo)
+	_ok(alturas[1] > alturas[0] + 15.0 and alturas[2] > alturas[1] * 3.0, "velocidade 1, 50 e 200 pulam %.1f, %.1f e %.1f m" % alturas.slice(0, 3))
+	_ok(alturas[3] < alturas[2] * 0.6, "soltar o espaço encurta o pulo (%.1f m)" % alturas[3])
 
 	# vitória paga
 	await _preparar(30)
