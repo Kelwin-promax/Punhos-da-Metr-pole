@@ -38,6 +38,17 @@ O minimapa (canto superior esquerdo) gira com a câmera: amarelo = NPC, vermelho
 verde = loja, azul = rampa do esgoto; apagado = em outro nível. O chefe (laranja) aparece mesmo de longe.
 A setinha vermelha aponta o inimigo mais próximo, com a distância. A velocidade de corrida cresce com o nível.
 
+## História
+
+Nessa cidade todo mundo nasce com um número em cima da cabeça: os fortes mandam e os fracos servem. O protagonista nasceu
+nível 1 e descobre que é o único que consegue subir de nível.
+
+- `scripts/historia.gd`: abertura e capítulos (1, 10, 20 e 30 derrotados), narrados no estilo dos vídeos curtos. Esc ou Enter pula;
+  "REVER A HISTÓRIA", no menu, repete a abertura.
+- `scripts/narrador.gd`: lê as frases com a voz em português do aparelho, quando há uma (desliga no menu).
+- `scripts/servidao.gd`: quem tem nível 6 ou mais anda cercado de gente nível 1, que fica livre quando ele cai.
+- `scripts/musica.gd`: trilha de fundo; os nomes dos arquivos estão em `jogo/musicas/LEIA-ME.md`.
+
 ## Treino, dinheiro e loja
 
 Cada soco em objeto, árvore, boneco, parede ou na loja treina força e velocidade sozinho.
@@ -80,7 +91,7 @@ lado aberto, encosta no vizinho sem atravessá-lo e fica apoiado ali. Caído, ai
 
 ## Desenvolvimento
 
-- Gerar modelos: `blender --background --python blender/gerar_modelos.py`
+- Gerar modelos: `blender --background --python blender/gerar_modelos.py` (só alguns: acrescente `-- carro banca` no fim; `-- objetos` refaz todos os objetos). Depois, `godot --headless --path jogo --import`
 - Testes: `godot --headless --path jogo --fixed-fps 60 -- --teste`
 - Versão web: `godot --headless --path jogo --export-release Web ../build/web/index.html`
   (precisa de `tools/web_nothreads_release.zip`, extraído dos export templates do Godot 4.7.2).

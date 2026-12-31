@@ -46,12 +46,13 @@ func _ready() -> void:
 	}
 
 
-func material(cor: Color, textura: Texture2D = null) -> ShaderMaterial:
-	var chave := cor.to_html() + (str(textura.get_instance_id()) if textura else "")
+func material(cor: Color, textura: Texture2D = null, contraste := 1.0) -> ShaderMaterial:
+	var chave := cor.to_html() + str(contraste) + (str(textura.get_instance_id()) if textura else "")
 	if not _materiais.has(chave):
 		var m := ShaderMaterial.new()
 		m.shader = TOON
 		m.set_shader_parameter("cor", cor)
+		m.set_shader_parameter("contraste", contraste)
 		if textura:
 			m.set_shader_parameter("textura", textura)
 		_materiais[chave] = m
@@ -68,7 +69,7 @@ func estilizar(no: Node, contorno := true) -> void:
 			if orig is BaseMaterial3D:
 				cor = orig.albedo_color
 				tex = orig.albedo_texture
-			no.set_surface_override_material(i, material(cor, tex))
+			no.set_surface_override_material(i, material(cor, tex, 1.0 if contorno else 1.6))
 		if contorno:
 			no.material_overlay = _contorno
 	for filho in no.get_children():

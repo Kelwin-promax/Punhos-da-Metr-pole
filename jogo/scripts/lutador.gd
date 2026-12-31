@@ -161,7 +161,7 @@ func _ready() -> void:
 	var tocadores := _modelo.find_children("*", "AnimationPlayer", true, false)
 	if not tocadores.is_empty():
 		_anim = tocadores[0]
-		for a in ["parado", "calmo", "andar", "correr", "arrastar", "gingado"]:
+		for a in ["parado", "calmo", "andar", "correr", "arrastar", "gingado", "cabisbaixo", "ajoelhado", "cruzados", "carregar"]:
 			if _anim.has_animation(a):
 				_anim.get_animation(a).loop_mode = Animation.LOOP_LINEAR
 

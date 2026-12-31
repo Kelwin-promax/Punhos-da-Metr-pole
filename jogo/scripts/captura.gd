@@ -17,6 +17,7 @@ var _nave: Node3D
 
 
 func rodar() -> void:
+	trilha = "captura"
 	_cam = jogo.camera
 	_cam.set_physics_process(false)
 	_cam.fov = 62.0
@@ -160,7 +161,7 @@ func _levado() -> void:
 	_corte(FEIXE + Vector3(4.4, 2.4, 5.5), FEIXE + Vector3(0.3, 2.1, 9.6))
 	_mover(FEIXE + Vector3(5.6, 1.7, -2.2), FEIXE + Vector3(0.2, 2.0, 1.0), 4.4)
 	_escurecer(0.0, 0.35)
-	await _espera(4.6)
+	await narrar("O mais forte da cidade virou só mais um *prisioneiro*.", 0.7)
 	if pular:
 		return
 	# sobem pela luz
@@ -279,5 +280,5 @@ func _cela() -> void:
 	for i in equipe.size():
 		_andar_ate(equipe[i], NAVE + CELA + fora[i] + Vector3(0, 0, 14), 6.0)
 	_corte(NAVE + CELA + Vector3(-1.0, 1.9, 4.6), cama + Vector3(0, 0.5, 0))
-	_mover(NAVE + CELA + Vector3(0, 2.3, 9.5), cama + Vector3(0, 0.9, 0), 4.6)
-	await _espera(3.6)
+	_mover(NAVE + CELA + Vector3(0, 2.3, 9.5), cama + Vector3(0, 0.9, 0), 5.4)
+	await narrar("Porque lá em cima, ele era *nível 1* de novo.", 1.2)

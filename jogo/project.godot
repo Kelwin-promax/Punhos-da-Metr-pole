@@ -6,6 +6,10 @@ config/name="Punhos da Metrópole"
 run/main_scene="res://principal.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 
+[audio]
+
+general/text_to_speech=true
+
 [autoload]
 
 Dados="*res://scripts/dados.gd"

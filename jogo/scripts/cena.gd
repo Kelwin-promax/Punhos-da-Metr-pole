@@ -13,6 +13,10 @@ var _cabeca := 0.0           # quanto o jogador olha para cima
 var _faixas: CanvasLayer
 var _preto: ColorRect
 var _legenda: Label
+var _fala: RichTextLabel      # legenda grande do narrador, no estilo dos vídeos curtos
+var _plano: Tween             # movimento de câmera em andamento
+var trilha := "final"         # faixa pedida à Musica
+var ditas: Array = []         # tudo o que o narrador já contou nesta cena
 
 
 func rodar() -> void:
@@ -60,6 +64,18 @@ func _montar_tela() -> void:
 	_legenda.offset_top = -62
 	_legenda.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_faixas.add_child(_legenda)
+	_fala = RichTextLabel.new()
+	_fala.bbcode_enabled = true
+	_fala.scroll_active = false
+	_fala.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fala.visible_characters_behavior = TextServer.VC_CHARS_AFTER_SHAPING
+	_fala.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	_fala.offset_top = -236
+	_fala.offset_bottom = -96
+	_fala.add_theme_font_size_override("normal_font_size", 50)
+	_fala.add_theme_color_override("font_outline_color", Color.BLACK)
+	_fala.add_theme_constant_override("outline_size", 18)
+	_faixas.add_child(_fala)
 	_preto = ColorRect.new()
 	_preto.color = Color(0, 0, 0, 0)
 	_preto.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -91,13 +107,65 @@ func _espera(seg: float) -> void:
 		fim -= get_process_delta_time()
 
 
+## Conta uma frase: a legenda entra palavra por palavra, em blocos curtos; *asteriscos* marcam o destaque.
+func narrar(texto: String, depois := 0.25) -> void:
+	if pular:
+		return
+	var limpo := texto.replace("*", "")
+	ditas.append(limpo)
+	var com_voz := Narrador.falar(limpo)
+	var bloco: Array = []
+	var forte := false
+	var palavras := texto.split(" ")
+	for i in palavras.size():
+		var p := palavras[i]
+		var abre := p.begins_with("*")
+		forte = forte or abre
+		var nua := p.replace("*", "")
+		bloco.append([nua, forte])
+		if p.trim_prefix("*").contains("*"):
+			forte = false
+		if bloco.size() == 5 or i == palavras.size() - 1 or (bloco.size() >= 2 and nua.right(1) in [".", ",", ":", "?", "!"]):
+			await _mostrar_bloco(bloco)
+			bloco = []
+	var limite := 4.0
+	while com_voz and limite > 0.0 and not pular and Narrador.falando():
+		limite -= get_process_delta_time()
+		await get_tree().process_frame
+	await _espera(depois)
+	_fala.text = ""
+	if pular:
+		Narrador.calar()
+
+
+func _mostrar_bloco(bloco: Array) -> void:
+	var t := ""
+	for par in bloco:
+		var maiuscula: String = par[0].to_upper()
+		t += ("[color=#ffd91f]%s[/color] " if par[1] else "%s ") % maiuscula
+	_fala.text = "[center]%s[/center]" % t.strip_edges()
+	_fala.pivot_offset = _fala.size * 0.5
+	_fala.scale = Vector2.ONE * 1.14
+	create_tween().tween_property(_fala, "scale", Vector2.ONE, 0.14)
+	var mostradas := 0
+	for par in bloco:
+		mostradas += par[0].length() + 1
+		_fala.visible_characters = mostradas
+		await _espera(0.10 + par[0].length() * 0.050)
+
+
 func _corte(pos: Vector3, olho: Vector3) -> void:
+	if _plano:
+		_plano.kill()
 	_cam.global_position = pos
 	_olho = olho
 
 
 func _mover(pos: Vector3, olho: Vector3, dur: float) -> void:
+	if _plano:
+		_plano.kill()
 	var t := create_tween().set_parallel()
+	_plano = t
 	t.tween_property(_cam, "global_position", pos, dur).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	t.tween_property(self, "_olho", olho, dur).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
@@ -155,9 +223,7 @@ func _arremesso() -> void:
 	Engine.time_scale = 1.0
 	await _espera(1.4)
 	_mover(loja + Vector3(3.2, 4.6, 8.0), loja + Vector3(0.2, 1.0, 0.7), 2.2) # por cima da placa: o dono estirado
-	_legenda.text = "A loja de esteroides virou ruína."
-	await _espera(2.8)
-	_legenda.text = ""
+	await narrar("E a loja que vendia força virou *ruína*.", 0.6)
 
 
 func _ceu() -> void:
@@ -165,13 +231,13 @@ func _ceu() -> void:
 	j._tocar("calmo", 1.0, true)
 	var p := j.global_position
 	_corte(p + Vector3(0.5, 1.5, -2.4), p + Vector3(0, 1.6, 0))
-	await _espera(1.0)
+	await narrar("Nessa cidade, não tinha mais ninguém *acima* dele.")
 	create_tween().tween_property(self, "_cabeca", 0.62, 0.9).set_trans(Tween.TRANS_SINE)
 	await _espera(0.7)
 	# escurece do nada, no rosto dele
 	Fx.tocar("quebra", p, 0.3)
 	create_tween().tween_method(jogo.escurecer_ceu, 0.0, 1.0, 1.3)
-	await _espera(1.7)
+	await narrar("Nessa *cidade*...", 0.6)
 
 
 func _invasao() -> void:
@@ -191,7 +257,7 @@ func _invasao() -> void:
 	_corte(Vector3(-150, 120, 210), Vector3(40, 120, -20))
 	_mover(Vector3(-120, 135, 225), Vector3(60, 125, -20), 3.4)
 	create_tween().tween_property(inv, "descida", 1.0, 5.2)
-	await _espera(3.5)
+	await narrar("Só que o número dele ficou tão alto... que deu pra ver *do espaço*.")
 	# robôs descendo e procurando
 	_corte(Vector3(-Cidade.PASSO - 16, 3, 44), Vector3(-Cidade.PASSO, 30, 92))
 	_mover(Vector3(-Cidade.PASSO - 14, 3, 40), Vector3(-Cidade.PASSO, 20, 90), 4.6)
@@ -237,6 +303,7 @@ func _invasao() -> void:
 func _fechar() -> void:
 	Engine.time_scale = 1.0
 	_legenda.text = ""
+	_fala.text = ""
 	# garante o estado final mesmo quando a cena foi pulada
 	jogo.cidade.arruinar_loja(false)
 	jogo.cidade.criar_pilar()
@@ -255,4 +322,5 @@ func _fechar() -> void:
 
 
 func _exit_tree() -> void:
+	Narrador.calar()
 	Engine.time_scale = 1.0

@@ -1,6 +1,6 @@
 extends Node
 ## Testes automáticos:  godot --headless --path jogo --fixed-fps 60 -- --teste
-## Em partes, para rodar ao mesmo tempo:  --teste=golpes  --teste=lutas1  --teste=lutas2  --teste=novidades  --teste=final  --teste=paredes  --teste=corrida  --teste=captura
+## Em partes, para rodar ao mesmo tempo:  --teste=golpes  --teste=lutas1  --teste=lutas2  --teste=novidades  --teste=final  --teste=paredes  --teste=corrida  --teste=captura  --teste=historia
 ## Capturas de tela:    godot --path jogo -- --fotos=<pasta>
 
 var jogo: Node
@@ -27,6 +27,8 @@ func _ready() -> void:
 				await _testar_paredes()
 			if parte in ["", "captura"]:
 				await _testar_captura()
+			if parte in ["", "historia"]:
+				await _testar_historia()
 			if parte in ["", "corrida"]:
 				await _testar_corrida()
 		elif a.begins_with("--fotos="):
@@ -481,7 +483,7 @@ func _testar_final() -> void:
 		espera += 1
 	_ok(jogo.em_cena, "a cutscene começa")
 	espera = 0
-	while jogo.em_cena and espera < 60 * 70:
+	while jogo.em_cena and espera < 60 * 110:
 		await _quadros(1)
 		espera += 1
 	print("      cutscene: %.0f s" % (espera / 60.0))
@@ -553,6 +555,96 @@ func _cidade_invadida() -> void:
 		jogo.rivais[d.id].reviver(Vector3(200, 0, 73.2))
 		jogo.cerebros[d.id].set_physics_process(false)
 		jogo.rivais[d.id].parar()
+
+
+## Espera a cena narrada acabar (ou pula no meio) e devolve o que foi contado.
+func _assistir(pular := false) -> Array:
+	var cena: Cena = jogo.cena
+	if pular:
+		await _quadros(60)
+		cena.pular = true
+	var ditas: Array = []
+	var espera := 0
+	while jogo.em_cena and espera < 60 * 100:
+		ditas = cena.ditas
+		await _quadros(1)
+		espera += 1
+	print("      cena: %.0f s, %d frases" % [espera / 60.0, ditas.size()])
+	_ok(not jogo.em_cena, "a cena termina")
+	return ditas
+
+
+func _testar_historia() -> void:
+	Dados.apagar()
+	jogo.historia_ligada = true
+	jogo.iniciar_cidade()
+	await _quadros(5)
+	_ok(jogo.em_cena and jogo.cena is Historia and jogo.cena.nome == "abertura", "jogo novo começa pela abertura")
+	_ok(jogo._faixa() == "abertura" and not jogo.jogador.visible, "com a trilha da abertura e só os atores à vista")
+	var ditas: Array = await _assistir()
+	_ok(ditas.size() == 12 and ditas[0].begins_with("Nessa cidade, todo mundo"), "a narração inteira foi contada")
+	_ok(Dados.nivel == 2 and jogo.jogador.nivel == 2 and "abertura" in Dados.historia, "e o jogador sai dela no nível 2")
+	_ok(jogo.jogador.visible and jogo.rivais["tico"].visible and jogo.ui._info != null and jogo.camera.is_physics_processing(), "o jogo volta como estava")
+	var p: Vector3 = jogo.jogador.global_position
+	jogo.jogador.q_mover = Vector3.BACK
+	await _quadros(30)
+	jogo.jogador.parar()
+	_ok(jogo.jogador.global_position.distance_to(p) > 0.8, "e o jogador anda")
+
+	# quem manda e quem serve
+	var g: Dictionary
+	for x in jogo.servidao.grupos:
+		if x.mestre == jogo.rivais["brutus"]:
+			g = x
+	jogo.cerebros["brutus"].set_physics_process(false)
+	await _quadros(120)
+	_ok(g.gente.size() == 3 and g.gente[0].atual == "ajoelhado" and g.gente[0].visible, "há gente ajoelhada diante do Brutus")
+	_ok(jogo.servidao.grupos.all(func(x): return x.mestre.nivel >= 6), "só os fortes são servidos (%d)" % jogo.servidao.grupos.size())
+	var b: Lutador = jogo.rivais["brutus"]
+	jogo.jogador.reviver(b.global_position + Vector3(0, 0, 3))
+	jogo.desafiar(b, true)
+	await _quadros(120)
+	_ok(g.gente[0].global_position.distance_to(g.casa) > 8.0, "na briga eles abrem espaço")
+	_ok(jogo._faixa() == "luta", "e a trilha vira a de luta")
+	b.invencivel = 0.0
+	b.receber_golpe(99999, jogo.jogador, Vector3(0, 4, 6), true, true)
+	await _quadros(60)
+	_ok(g.livre and g.gente[0].atual == "vitoria", "com o Brutus no chão, eles ficam livres")
+	var espera := 0
+	while not jogo.em_cena and espera < 400:
+		await _quadros(1)
+		espera += 1
+	_ok(jogo.em_cena and jogo.cena.nome == "primeiro", "a primeira vitória abre um capítulo")
+	await _assistir()
+	_ok(jogo._capitulo() == "", "cada capítulo é contado uma vez só")
+
+	# capítulos seguintes
+	for par in [[10, "dez"], [20, "vinte"], [30, "dono"]]:
+		for d in Dados.npcs:
+			if Dados.npcs_vencidos() < par[0] and not d.id in Dados.derrotados:
+				Dados.derrotados.append(d.id)
+		_ok(jogo._capitulo() == par[1], "com %d derrotados vem o capítulo %s" % par)
+		jogo.contar(par[1])
+		ditas = await _assistir()
+		_ok(ditas.size() == 3, "contado inteiro")
+	# pular
+	Dados.apagar()
+	jogo.iniciar_cidade()
+	await _assistir(true)
+	_ok(Dados.nivel == 2 and "abertura" in Dados.historia and jogo.jogador.visible, "pular a abertura leva ao mesmo ponto")
+	jogo.iniciar_cidade()
+	await _quadros(5)
+	_ok(not jogo.em_cena, "a abertura não se repete sozinha")
+	Dados.forca = 9
+	jogo.iniciar_cidade(true)
+	await _quadros(5)
+	_ok(jogo.em_cena, "mas dá para rever")
+	await _assistir(true)
+	_ok(Dados.forca == 9, "sem mexer no progresso")
+	jogo.ir_menu()
+	await _quadros(3)
+	_ok(jogo._faixa() == "menu", "no menu, a trilha do menu")
+	jogo.historia_ligada = false
 
 
 func _testar_captura() -> void:
@@ -1016,6 +1108,9 @@ func _testar_esgoto() -> void:
 		r.global_position = Vector3(-30, 0, -20)
 		j.global_position = Vector3(26, 0, 30)
 		j.rotation.y = PI
+		for perto in get_tree().get_nodes_in_group("objetos"): # floreiras da praça ficam bem aqui
+			if perto.global_position.distance_to(Vector3(26, 0, 29)) < 6.0:
+				perto.queue_free()
 		var o: Objeto = jogo.cidade.criar("caixote", Vector3(26, 0, 28.9))
 		await _quadros(4)
 		j.q_agarrar_segura = true

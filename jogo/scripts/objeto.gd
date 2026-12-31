@@ -13,9 +13,19 @@ const TIPOS := {
 	"carro": {"vida": 140, "forca_quebrar": 5, "forca_erguer": 6, "dano": 60, "tam": Vector3(3.0, 2.25, 6.0), "escala": 1.5, "cor": Color(0.85, 0.12, 0.10)},
 	"pedra": {"vida": 80, "forca_quebrar": 3, "forca_erguer": 5, "dano": 42, "tam": Vector3(1.6, 1.2, 1.4), "cor": Color(0.52, 0.50, 0.55)},
 	"boneco": {"vida": 400, "forca_quebrar": 1, "forca_erguer": 99, "dano": 0, "tam": Vector3(0.8, 2.1, 0.8), "cor": Color(0.85, 0.70, 0.45)},
+	"semaforo": {"vida": 60, "forca_quebrar": 3, "forca_erguer": 4, "dano": 34, "tam": Vector3(0.7, 6.0, 0.7), "escala": 1.5, "cor": Color(0.20, 0.22, 0.24)},
+	"arbusto": {"vida": 25, "forca_quebrar": 1, "forca_erguer": 3, "dano": 14, "tam": Vector3(2.2, 1.0, 0.8), "cor": Color(0.21, 0.37, 0.15)},
+	"banca": {"vida": 110, "forca_quebrar": 4, "forca_erguer": 6, "dano": 45, "tam": Vector3(2.5, 2.6, 1.9), "escala": 1.0, "cor": Color(0.13, 0.34, 0.38)},
 	"arvore": {"vida": 90, "forca_quebrar": 4, "forca_erguer": 8, "dano": 48, "tam": Vector3(2.0, 7.2, 2.0), "escala": 1.5, "cor": Color(0.32, 0.62, 0.30)},
 	"chafariz": {"vida": 260, "forca_quebrar": 6, "forca_erguer": 99, "dano": 0, "tam": Vector3(6.4, 1.4, 6.4), "cor": Color(0.82, 0.80, 0.76)},
 }
+
+# modelos diferentes para o mesmo tipo de objeto
+const VARIANTES := {
+	"carro": ["carro", "carro_taxi", "carro_azul", "carro_van", "carro_branco", "carro_taxi", "carro_policia"],
+	"arvore": ["arvore", "arvore2", "arvore"],
+}
+static var _vez := 0
 
 signal quebrado(objeto: Objeto, por: Node)
 signal golpeado(objeto: Objeto, dano: float, por: Node)
@@ -45,13 +55,13 @@ func _ready() -> void:
 	collision_layer = 4
 	collision_mask = 0
 	add_to_group("objetos")
-	if tipo == "arvore" or tipo == "chafariz":
-		_visual = _montar_blocos()
-		add_child(_visual)
-	else:
-		_visual = load("res://modelos/%s.glb" % tipo).instantiate()
-		add_child(_visual)
-		Fx.estilizar(_visual, false)
+	var modelo := tipo
+	if VARIANTES.has(tipo):
+		_vez += 1
+		modelo = VARIANTES[tipo][_vez % VARIANTES[tipo].size()]
+	_visual = load("res://modelos/%s.glb" % modelo).instantiate()
+	add_child(_visual)
+	Fx.estilizar(_visual, false)
 	var tamanho: float = info.get("escala", 1.0)
 	_visual.scale = Vector3.ONE * tamanho
 	for m in _visual.find_children("*", "MeshInstance3D", true, false):
@@ -62,56 +72,6 @@ func _ready() -> void:
 	_forma.shape = c
 	_forma.position.y = info.tam.y * 0.5
 	add_child(_forma)
-
-
-## Árvore e chafariz são montados com blocos.
-func _montar_blocos() -> Node3D:
-	var pecas: Array
-	if tipo == "arvore":
-		pecas = [[Vector3(0, 0.25, 0), Vector3(2.2, 0.5, 2.2), Color(0.55, 0.45, 0.38)],
-			[Vector3(0, 1.6, 0), Vector3(0.36, 2.8, 0.36), Color(0.24, 0.17, 0.11)]]
-	else:
-		var pedra := Color(0.82, 0.80, 0.76)
-		pecas = [[Vector3(-3, 0.35, 0), Vector3(0.5, 0.7, 6.5), pedra], [Vector3(3, 0.35, 0), Vector3(0.5, 0.7, 6.5), pedra],
-			[Vector3(0, 0.35, -3), Vector3(5.5, 0.7, 0.5), pedra], [Vector3(0, 0.35, 3), Vector3(5.5, 0.7, 0.5), pedra],
-			[Vector3(0, 0.2, 0), Vector3(5.6, 0.4, 5.6), Color(0.30, 0.66, 0.90)],
-			[Vector3(0, 1.4, 0), Vector3(0.9, 2.4, 0.9), pedra], [Vector3(0, 2.8, 0), Vector3(2.0, 0.35, 2.0), pedra]]
-	var raiz := Node3D.new()
-	for p in pecas:
-		var m := MeshInstance3D.new()
-		var caixa := BoxMesh.new()
-		caixa.size = p[1]
-		m.mesh = caixa
-		m.position = p[0]
-		m.material_override = Fx.material(p[2])
-		raiz.add_child(m)
-	if tipo == "arvore":
-		for i in 2:
-			var copa := MeshInstance3D.new()
-			copa.mesh = _folhagem(i)
-			copa.material_override = Fx.material([Color(0.16, 0.27, 0.11), Color(0.25, 0.38, 0.15)][i])
-			raiz.add_child(copa)
-	return raiz
-
-
-static var _copas := {}
-
-
-## Centenas de folhas soltas numa malha só (a mesma para todas as árvores).
-static func _folhagem(camada: int) -> Mesh:
-	if not _copas.has(camada):
-		var sorte := RandomNumberGenerator.new()
-		sorte.seed = 31 + camada
-		var folha := BoxMesh.new()
-		folha.size = Vector3(0.26, 0.015, 0.17)
-		var st := SurfaceTool.new()
-		for i in 420:
-			var d := Vector3(sorte.randfn(), sorte.randfn(), sorte.randfn()).normalized() * pow(sorte.randf(), 0.3)
-			var p := Vector3(0, 3.6 + camada * 0.25, 0) + d * Vector3(1.6, 1.3, 1.6)
-			var giro := Basis.from_euler(Vector3(sorte.randf() * TAU, sorte.randf() * TAU, sorte.randf() * TAU))
-			st.append_from(folha, 0, Transform3D(giro, p))
-		_copas[camada] = st.commit()
-	return _copas[camada]
 
 
 func centro() -> Vector3:

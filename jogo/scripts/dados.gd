@@ -3,7 +3,7 @@ extends Node
 
 # os testes usam um arquivo só deles e nunca tocam no progresso real
 var ARQUIVO := "user://progresso.cfg" if OS.get_cmdline_user_args().is_empty() else "user://teste_%d.cfg" % OS.get_process_id()
-const CHAVES := ["forca", "vel", "treino_forca", "treino_vel", "dinheiro", "derrotados", "boost_mult", "boost_tempo", "mult_infinito", "impact_frames"]
+const CHAVES := ["forca", "vel", "treino_forca", "treino_vel", "dinheiro", "derrotados", "boost_mult", "boost_tempo", "mult_infinito", "impact_frames", "historia", "narracao"]
 
 const TITULOS := [[1, "Iniciante"], [3, "Lutador de Rua"], [6, "Guerreiro"], [10, "Mestre"], [16, "Lenda"]]
 
@@ -68,6 +68,8 @@ var derrotados: Array = [] # ids dos rivais já vencidos
 var boost_mult := 1.0
 var boost_tempo := 0.0
 var impact_frames := true
+var narracao := true     # voz do narrador nas cenas
+var historia: Array = [] # capítulos já contados
 var nivel: int:
 	get:
 		return 1 + int((forca - 1 + vel - 1) / 2.0) + derrotados.size()
@@ -199,6 +201,7 @@ func apagar() -> void:
 	boost_mult = 1.0
 	boost_tempo = 0.0
 	mult_infinito = 1.0
+	historia = []
 	salvar()
 
 

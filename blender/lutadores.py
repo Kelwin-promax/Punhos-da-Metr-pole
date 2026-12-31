@@ -178,6 +178,18 @@ def modelar(p, material):
             c.bloco("peito", detalhe, (x * 0.075 * w, fr - 0.022, 1.325), (0.030, 0.026, 0.19), 0.008, (0, x * 0.55, 0), voltas=1)
         c.bloco("peito", detalhe, (0, fr - 0.030, 1.225), (0.085, 0.030, 0.085), 0.014)
 
+    # --- costuras e acabamento
+    if traje not in ("nu",):
+        for x in (1, -1):
+            c.bloco("tronco", escura, (x * 0.279 * w, 0, 0.99), (0.012, 0.06, 0.17), 0.003, voltas=1)
+    if traje == "regata":
+        c.bloco("tronco", escura, (0, 0, 0.918), (0.562 * w, 0.282 * w, 0.03), 0.008, voltas=1)
+        for x in (1, -1):
+            c.bloco("peito", escura, (x * 0.235 * w, fr - 0.002, 1.30), (0.022, 0.012, 0.20), 0.004, (0, x * 0.12, 0), voltas=1)
+    for x in (1, -1):  # bolsos da calça
+        c.bloco("coxa_L" if x > 0 else "coxa_R", sombra_de(calca), (x * (PX * w + 0.135 * w), -0.03, 0.70), (0.018, 0.13, 0.12), 0.006, voltas=1)
+        c.bloco("quadril", sombra_de(calca), (x * 0.13 * w, 0.146 * w, 0.80), (0.13, 0.014, 0.10), 0.005, voltas=1)
+
     # --- braços e pernas
     for s, x in LADOS:
         bx = x * (BX + 0.30 * (w - 1) + 0.12 * (w - 1))
@@ -212,6 +224,9 @@ def modelar(p, material):
         c.bloco(pe, bota, (lx, -0.005, 0.10), (lp * 0.93, pp * 1.0, 0.135), 0.035)
         c.bloco(pe, sola, (lx, -0.005, 0.020), (lp * 0.97, pp * 1.04, 0.040), 0.012, voltas=1)
         c.bloco(po, bota, (lx, -0.175, 0.072), (lp * 0.91, 0.14, 0.085), 0.035)
+        claro = (0.93, 0.93, 0.90) if max(bota) < 0.75 else (0.25, 0.25, 0.28)
+        for k in range(3):  # cadarço
+            c.bloco(pe if k == 0 else po, claro, (lx, -0.118 - k * 0.034, 0.158 - k * 0.018), (lp * 0.44, 0.016, 0.016), 0.004, (0.45, 0, 0), voltas=1)
         c.bloco(po, sola, (lx, -0.178, 0.020), (lp * 0.95, 0.15, 0.040), 0.012, voltas=1)
 
     cabeca(c, p)
@@ -239,6 +254,10 @@ def cabeca(c, p):
         c.bloco(osso, preto, (0, f, 1.560), (0.150, 0.012, 0.020), 0.006, voltas=1)
         c.bloco(osso, cor, (0, f + 0.010, 1.500), (0.24, 0.05, 0.05), 0.016)
         return
+    if p.get("estilo") != "longo":  # orelhas
+        for x in (1, -1):
+            c.bloco(osso, pele, (x * 0.208, 0.015, 1.655), (0.035, 0.075, 0.105), 0.014, voltas=1)
+    c.bloco(osso, sombra_de(pele, 0.86), (0, f - 0.006, 1.625), (0.036, 0.024, 0.040), 0.010, voltas=1)  # nariz
     for x in (1, -1):
         c.bloco(osso, preto, (x * 0.078, f, 1.668), (0.042, 0.012, 0.070), 0.02)
         c.bloco(osso, (0.97, 0.97, 0.97), (x * 0.078 + 0.009, f - 0.006, 1.685), (0.014, 0.006, 0.020), 0.006, voltas=1)
@@ -500,14 +519,37 @@ ANIMACOES["soco4"] = [
     (17, P(GUARDA, q=(0, 0, -376)), -0.06, 0)]
 
 
+# --- a história: quem serve e quem manda
+_SERVO = P(CALMO, t=(14, 0, 0), p=(16, 0, 0), c=(34, 0, 0), q=(0, 0, 0), bl=(-26, 6, 0), br=(-26, -6, 0),
+           al=(-34, 0, -34), ar=(-34, 0, 34))
+_JOELHOS = P(q=(4, 0, 0), t=(16, 0, 0), p=(18, 0, 0), c=(34, 0, 0), bl=(-52, -4, 0), br=(-52, 4, 0), al=(-14, 0, 0),
+             ar=(-14, 0, 0), cl=(-34, -7, 0), cr=(-34, 7, 0), sl=(120, 0, 0), sr=(120, 0, 0), fl=(72, 0, 0), fr=(72, 0, 0))
+_CRUZADOS = P(CALMO, q=(0, 0, 0), t=(-3, 0, 0), p=(-8, 0, 0), c=(4, 0, 0), bl=(-26, 8, 0), br=(-48, -8, 0),
+              al=(-74, 0, -80), ar=(-62, 0, 84), cl=(-2, -10, 0), sl=(4, 0, 0), fl=(-2, 0, 0), cr=(-2, 10, 0), sr=(4, 0, 0))
+ANIMACOES["cabisbaixo"] = [(0, _SERVO, 0, 0), (32, P(_SERVO, p=(19, 0, 0), c=(37, 0, 0)), 0, 0), (64, _SERVO, 0, 0)]
+ANIMACOES["ajoelhado"] = [(0, _JOELHOS, -0.47, 0), (32, P(_JOELHOS, p=(23, 0, 0), c=(38, 0, 0)), -0.47, 0), (64, _JOELHOS, -0.47, 0)]
+ANIMACOES["cruzados"] = [(0, _CRUZADOS, 0, 0), (34, P(_CRUZADOS, p=(-11, 0, 0), c=(7, 0, 0)), 0, 0), (68, _CRUZADOS, 0, 0)]
+ANIMACOES["carregar"] = [(q, P(pose, bl=(-58, 4, 0), br=(-58, -4, 0), al=(-34, 0, 0), ar=(-34, 0, 0), t=(-6, 0, 0),
+                               p=(-4, 0, 0), c=(16, 0, 0)), alt, 0) for q, pose, alt, _ in ANIMACOES["andar"]]
+# vira as palmas para cima e olha para elas, sem acreditar
+ANIMACOES["maos"] = [(0, CALMO, 0, 0), (12, P(CALMO, q=(0, 0, 0), bl=(-30, 4, 0), br=(-30, -4, 0), al=(-76, 0, -14),
+                                               ar=(-76, 0, 14), p=(8, 0, 0), c=(34, 0, 0)), 0, 0),
+                     (40, P(CALMO, q=(0, 0, 0), bl=(-33, 4, 0), br=(-33, -4, 0), al=(-80, 0, -14), ar=(-80, 0, 14),
+                            p=(9, 0, 0), c=(36, 0, 0)), 0, 0)]
+ANIMACOES["apontar"] = [(0, CALMO, 0, 0), (6, P(CALMO, q=(0, 0, 8), br=(-92, -4, 0), ar=(-4, 0, 0), p=(2, 0, 10), c=(4, 0, -14),
+                                                 cl=(-24, -8, 0), sl=(26, 0, 0)), 0, 0),
+                        (30, P(CALMO, q=(0, 0, 8), br=(-90, -4, 0), ar=(-4, 0, 0), p=(3, 0, 10), c=(5, 0, -14),
+                               cl=(-24, -8, 0), sl=(26, 0, 0)), 0, 0)]
+
+
 # quantos quadros cada parte se atrasa em relação ao quadril (arrasto e sobra de movimento)
 ATRASO = {"quadril": 0.0, "tronco": 0.6, "peito": 1.1, "cabeca": 2.4, "braco": 1.2, "antebraco": 2.2, "mao": 3.2,
           "coxa": 0.0, "canela": 0.6, "pe": 1.4}
 
 # quanto cada animação fecha a mão (graus): punho cerrado em quase tudo, mão aberta nas demais
 PUNHO = {"calmo": 28, "andar": 35, "agarrar": 25, "segurar": 62, "arrastar": 62, "erguer": 12, "arremessar": 20,
-         "pular": 30, "cair": 8, "desvio": 22, "levantar": 8}
-SEM_CHAO = ("ar1", "ar2", "ar3", "ar4", "pular", "cair", "levantar")
+         "pular": 30, "cabisbaixo": 40, "ajoelhado": 15, "carregar": 10, "maos": 10, "cair": 8, "desvio": 22, "levantar": 8}
+SEM_CHAO = ("ar1", "ar2", "ar3", "ar4", "pular", "cair", "levantar", "ajoelhado")
 
 
 def limite(v, a, b):
@@ -553,7 +595,8 @@ def altura_no_chao(g):
                 menor = min(menor, z.z)
     return -(QUADRIL + menor)
 
-CICLICAS = ("calmo", "parado", "andar", "correr", "gingado", "arrastar")
+CICLICAS = ("calmo", "parado", "andar", "correr", "gingado", "arrastar",
+            "cabisbaixo", "ajoelhado", "cruzados", "carregar")
 
 
 def amostrar(chaves, t, ciclica):

@@ -43,7 +43,7 @@ func _process(_delta: float) -> void:
 
 func _draw() -> void:
 	var cidade := get_tree().get_first_node_in_group("cidade") as Cidade
-	if not cidade or not is_instance_valid(jogador):
+	if not cidade or not is_instance_valid(jogador) or not jogador.is_inside_tree(): # a cidade pode estar sendo trocada
 		return
 	var embaixo := jogador.global_position.y < -Subsolo.LAJE - 1.0
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.08, 0.15, 0.11, 0.92) if embaixo else Color(0.15, 0.15, 0.18, 0.92))

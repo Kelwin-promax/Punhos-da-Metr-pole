@@ -8,6 +8,8 @@ const PONTOS := {
 }
 const VISAO := 38.0          # até onde um alienígena enxerga o jogador
 const TREGUA := 6.0          # segundos para se situar antes de a caçada começar
+# quantos fortes precisam cair para cada capítulo da história
+const CAPITULOS := [[20, "vinte"], [10, "dez"], [1, "primeiro"]]
 const INICIO := Vector3(0, 0, 14)
 
 var ui: Interface
@@ -33,11 +35,14 @@ var cacadores: Array = []   # alienígenas que já viram o jogador e estão atr�
 var caca_ligada := true
 var _sumiu := {}            # há quanto tempo cada caçador perdeu o jogador de vista
 var _tregua := 0.0
-var _ceu: ProceduralSkyMaterial
+var _ceu: ShaderMaterial
 var _env: Environment
 var _sol: DirectionalLight3D
 var _lanterna: OmniLight3D
 var _ronda := 0.0
+var musica: Musica
+var servidao: Servidao
+var historia_ligada := OS.get_cmdline_user_args().is_empty() # os testes ligam quando precisam
 
 
 func _ready() -> void:
@@ -46,29 +51,20 @@ func _ready() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	var ceu := Sky.new()
-	var mat := ProceduralSkyMaterial.new()
-	mat.sky_top_color = Color(0.27, 0.43, 0.68)
-	mat.sky_horizon_color = Color(0.74, 0.77, 0.80)
-	mat.ground_horizon_color = Color(0.66, 0.65, 0.63)
-	mat.ground_bottom_color = Color(0.20, 0.19, 0.18)
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://shaders/ceu.gdshader")
 	ceu.sky_material = mat
 	env.sky = ceu
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.56, 0.62, 0.74)
-	env.ambient_light_energy = 0.75
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_white = 4.0
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.70, 0.73, 0.78)
-	env.fog_density = 0.0030
 	env.fog_sky_affect = 0.0
 	ambiente.environment = env
 	add_child(ambiente)
 	var sol := DirectionalLight3D.new()
-	sol.rotation_degrees = Vector3(-48, -35, 0)
-	sol.light_color = Color(1.0, 0.94, 0.84)
-	sol.light_energy = 1.45
+	sol.rotation_degrees = Vector3(-42, -38, 0)
 	sol.shadow_enabled = true
 	sol.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sol.directional_shadow_max_distance = 40.0
@@ -84,6 +80,9 @@ func _ready() -> void:
 	add_child(_lanterna)
 	ui = Interface.new()
 	add_child(ui)
+	musica = Musica.new()
+	add_child(musica)
+	Narrador.voz()
 	ir_menu()
 	if not OS.get_cmdline_user_args().is_empty():
 		var teste: Node = load("res://scripts/teste.gd").new()
@@ -118,6 +117,7 @@ func _novo_mundo() -> void:
 	em_cena = false
 	cena = null
 	invasao = null
+	servidao = null
 	cacadores = []
 	_sumiu = {}
 	_tregua = TREGUA
@@ -148,6 +148,13 @@ func _item_impacto(voltar: Callable) -> Array:
 		voltar.call()]
 
 
+func _item_narracao(voltar: Callable) -> Array:
+	return ["Voz do narrador: %s" % ("LIGADA" if Dados.narracao else "DESLIGADA"), func():
+		Dados.narracao = not Dados.narracao
+		Dados.salvar()
+		voltar.call()]
+
+
 func ir_menu() -> void:
 	modo = "menu"
 	Dados.salvar()
@@ -160,9 +167,11 @@ func ir_menu() -> void:
 		"Nível %d · %s · R$ %d · Rivais vencidos %d/%d" % [Dados.nivel, Dados.titulo(Dados.nivel), Dados.dinheiro,
 			Dados.npcs_vencidos(), Dados.npcs.size()], [
 		["JOGAR", iniciar_cidade],
+		["REVER A HISTÓRIA", iniciar_cidade.bind(true)],
 		["FICHA DO LUTADOR", ir_ficha.bind(ir_menu)],
 		["COMO JOGAR", ir_ajuda],
 		_item_impacto(ir_menu),
+		_item_narracao(ir_menu),
 		["Apagar progresso", confirmar_apagar],
 	], 0.35)
 
@@ -229,7 +238,7 @@ func _capturar_mouse() -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
-func iniciar_cidade() -> void:
+func iniciar_cidade(rever := false) -> void:
 	modo = "cidade"
 	_novo_mundo()
 	jogador = _criar_lutador(_dados_jogador(), INICIO, PI)
@@ -251,9 +260,14 @@ func iniciar_cidade() -> void:
 		criar_aliens(0.0)
 	elif Dados.venceu_todos():
 		_surgir_dono()
+	servidao = Servidao.new()
+	servidao.jogo = self
+	mundo.add_child(servidao)
 	ui.montar_hud(jogador, null)
 	ui.mensagem("Bata nas coisas para ficar forte. F ou 3 socos para arrumar briga.", 4.0, Color.WHITE)
 	_capturar_mouse()
+	if rever or (historia_ligada and not "abertura" in Dados.historia):
+		contar("abertura")
 
 
 func _criar_npc(dados: Dictionary, pos: Vector3) -> Lutador:
@@ -274,6 +288,68 @@ func _criar_npc(dados: Dictionary, pos: Vector3) -> Lutador:
 	return l
 
 
+# ------------------------------------------------------------------ a história
+
+## O capítulo que a última vitória abriu, se houver.
+func _capitulo() -> String:
+	if not historia_ligada or "dono" in Dados.derrotados:
+		return ""
+	if Dados.venceu_todos():
+		return "" if "dono" in Dados.historia else "dono"
+	for c in CAPITULOS:
+		if Dados.npcs_vencidos() >= c[0]:
+			return "" if c[1] in Dados.historia else c[1]
+	return ""
+
+
+## Interrompe o jogo para uma cena narrada e devolve tudo como estava.
+func contar(nome: String) -> void:
+	em_cena = true
+	jogador.parar()
+	ui.limpar()
+	var h := Historia.new()
+	h.jogo = self
+	h.nome = nome
+	h.trilha = nome
+	cena = h
+	mundo.add_child(cena)
+	var meu_mundo := mundo
+	cena.acabou.connect(func():
+		if mundo != meu_mundo:
+			return
+		em_cena = false
+		cena.queue_free()
+		cena = null
+		if not nome in Dados.historia:
+			Dados.historia.append(nome)
+		if nome == "abertura" and Dados.forca == 1 and Dados.vel == 1: # o número mudou de verdade
+			Dados.forca = 2
+			Dados.vel = 2
+			_atualizar_jogador()
+		Dados.salvar()
+		camera.set_physics_process(true)
+		ui.montar_hud(jogador, null)
+		if nome == "dono":
+			_avisar_dono()
+		elif nome == "abertura":
+			ui.mensagem("Derrube os fortes, um por um. Bata nas coisas para subir de nível; F ou 3 socos para arrumar briga.", 6.0, Color.WHITE))
+	cena.rodar()
+
+
+func _avisar_dono() -> void:
+	ui.mensagem("Não sobrou ninguém de pé. %s, o dono da loja de esteroides, saiu para a praça!" % Dados.DONO.nome, 7.0, Color(1, 0.4, 0.2))
+
+
+func _faixa() -> String:
+	if modo == "menu":
+		return "menu"
+	if em_cena and cena:
+		return cena.trilha
+	if rival:
+		return "chefe" if rival.equipe != "" or rival.modelo_id == "dono" else "luta"
+	return "invasao" if invasao else "cidade"
+
+
 ## Todos os NPCs caíram: o dono da loja sai para resolver pessoalmente.
 func _surgir_dono() -> void:
 	if rivais.has("dono"):
@@ -281,7 +357,7 @@ func _surgir_dono() -> void:
 	var l := _criar_npc(Dados.DONO, Cidade.PORTA_LOJA + Vector3(0, 0, 3))
 	l.rotation.y = 0.0
 	Fx.tremer(0.8)
-	ui.mensagem.call_deferred("Não sobrou ninguém de pé. %s, o dono da loja de esteroides, saiu para a praça!" % Dados.DONO.nome, 7.0, Color(1, 0.4, 0.2))
+	_avisar_dono.call_deferred()
 
 
 ## O dono termina estirado em cima do que sobrou da loja.
@@ -418,19 +494,21 @@ func _ambientar(embaixo: bool, forcar := false) -> void:
 	var q := _escuro
 	_env.background_mode = Environment.BG_SKY
 	_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	_env.ambient_light_color = Color(0.56, 0.62, 0.74).lerp(Color(0.44, 0.36, 0.62), q)
-	_env.ambient_light_energy = lerpf(0.75, 0.85, q)
-	_env.fog_light_color = Color(0.70, 0.73, 0.78).lerp(Color(0.13, 0.07, 0.18), q)
-	_env.fog_density = lerpf(0.0030, 0.0022, q)
-	_ceu.sky_top_color = Color(0.27, 0.43, 0.68).lerp(Color(0.03, 0.01, 0.07), q)
-	_ceu.sky_horizon_color = Color(0.74, 0.77, 0.80).lerp(Color(0.24, 0.07, 0.28), q)
-	_ceu.ground_horizon_color = Color(0.66, 0.65, 0.63).lerp(Color(0.16, 0.06, 0.18), q)
-	_ceu.ground_bottom_color = Color(0.20, 0.19, 0.18).lerp(Color(0.05, 0.02, 0.07), q)
-	_sol.light_energy = lerpf(1.45, 0.45, q)
-	_sol.light_color = Color(1.0, 0.94, 0.84).lerp(Color(0.70, 0.45, 1.0), q)
+	_env.ambient_light_color = Color(0.50, 0.60, 0.80).lerp(Color(0.44, 0.36, 0.62), q)
+	_env.ambient_light_energy = lerpf(0.72, 0.85, q)
+	_env.fog_light_color = Color(0.72, 0.77, 0.82).lerp(Color(0.13, 0.07, 0.18), q)
+	_env.fog_density = lerpf(0.0023, 0.0022, q)
+	for par in [["topo", Color(0.13, 0.36, 0.72), Color(0.03, 0.01, 0.07)], ["horizonte", Color(0.78, 0.84, 0.88), Color(0.24, 0.07, 0.28)],
+			["chao", Color(0.60, 0.65, 0.69), Color(0.10, 0.04, 0.12)], ["nuvem", Color(1.0, 0.98, 0.94), Color(0.30, 0.10, 0.36)],
+			["sol", Color(1.0, 0.88, 0.62), Color(0.45, 0.20, 0.70)]]:
+		_ceu.set_shader_parameter(par[0], par[1].lerp(par[2], q))
+	_ceu.set_shader_parameter("quantas", 1.0 - q * 0.5)
+	_sol.light_energy = lerpf(1.55, 0.45, q)
+	_sol.light_color = Color(1.0, 0.90, 0.74).lerp(Color(0.70, 0.45, 1.0), q)
 
 
 func _process(_delta: float) -> void:
+	musica.pedir(_faixa())
 	if camera and is_instance_valid(camera):
 		_ambientar(camera.global_position.y < -1.0)
 		if _embaixo:
@@ -669,6 +747,9 @@ func _fim_de_luta(caiu: Lutador) -> void:
 	ui.montar_hud(jogador, null)
 	if Dados.venceu_todos() and not "dono" in Dados.derrotados:
 		_surgir_dono()
+	var capitulo := _capitulo() if venceu else ""
+	if capitulo != "":
+		contar(capitulo)
 
 
 ## Dinheiro, registro da vitória e o corpo no chão; devolve o texto do nocaute.
@@ -705,7 +786,7 @@ func _pausar() -> void:
 	get_tree().paused = true
 	Dados.salvar()
 	ui.menu("PAUSA", "", [["Continuar", _continuar], ["Ficha do lutador", ir_ficha.bind(_pausar)],
-		_item_impacto(_pausar), ["Sair para o menu", ir_menu]])
+		_item_impacto(_pausar), _item_narracao(_pausar), ["Sair para o menu", ir_menu]])
 
 
 func _continuar() -> void:
@@ -718,7 +799,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	if modo == "menu":
 		return
 	if em_cena:
-		if e.is_action_pressed("pausa") and cena:
+		if cena and (e.is_action_pressed("pausa") or (e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_ENTER)):
 			cena.pular = true
 		return
 	if e.is_action_pressed("pausa"):
